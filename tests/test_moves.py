@@ -25,9 +25,11 @@ class MoveTests(unittest.TestCase):
         if not documents.is_dir():self.skipTest('Personal Documents folder is unavailable')
         alternatives=[v['drive']+'\\' for v in storage.volumes() if v['drive']!=str(documents)[:2]]
         if not alternatives:self.skipTest('Cross-drive tests require two connected local volumes')
-        self.sourceBase=Path(tempfile.mkdtemp(prefix='StorageLensMoveTest-',dir=documents))
-        self.destination=Path(tempfile.mkdtemp(prefix='StorageLensMoveTest-',dir=alternatives[0]))
-        self.state=Path(tempfile.mkdtemp(prefix='move-state-',dir=ROOT/'work'))
+        # Register each removal at once: a failure later in setUp must not leave folders in Documents.
+        (ROOT/'work').mkdir(exist_ok=True)
+        self.state=self.owned('move-state-',ROOT/'work')
+        self.sourceBase=self.owned('StorageLensMoveTest-',documents)
+        self.destination=self.owned('StorageLensMoveTest-',alternatives[0])
         self.priorData=storage.DATA;storage.DATA=self.state
         self.source=self.sourceBase/'Music export';self.source.mkdir()
         (self.source/'song.txt').write_bytes(b'original personal-file fixture'*1024)
@@ -46,15 +48,16 @@ class MoveTests(unittest.TestCase):
         self.recycler=patch.object(cleanup,'native_recycle',side_effect=recycle_owned)
         self.recycler.start()
 
+    def owned(self,prefix,parent):
+        path=Path(tempfile.mkdtemp(prefix=prefix,dir=parent))
+        self.addCleanup(shutil.rmtree,path)
+        return path
+
     def tearDown(self):
         if not hasattr(self,'recycler'):return
         self.recycler.stop()
         self.assertFalse(move.status().get('active'))
         storage.DATA=self.priorData
-        for path in [self.sourceBase,self.destination,self.state]:
-            self.assertTrue(path.name.startswith(('StorageLensMoveTest-','move-state-')))
-            self.assertGreater(len(path.parts),1)
-            shutil.rmtree(path)
         with move._guard:move._current=None;move._tickets.clear()
 
     def review(self,paths=None,name='New media'):
@@ -80,6 +83,13 @@ class MoveTests(unittest.TestCase):
         self.assertEqual(result['immediateSpaceFreed'],0)
         self.assertEqual(move.history()[0]['recycled'],[str(self.source)])
         with self.assertRaises(move.MoveError):move.start(review['ticket'],'MOVE')
+
+    def test_damaged_source_name_is_moved_and_recorded(self):
+        damaged=self.sourceBase/'clip \ud83d.txt';damaged.write_bytes(b'cut-off emoji name')
+        result=self.finish(self.review([str(damaged)],name='Damaged')['ticket'])
+        self.assertEqual(result['status'],'complete')
+        self.assertEqual(result['sources'],[str(damaged)])
+        self.assertEqual((self.destination/'Damaged'/damaged.name).read_bytes(),b'cut-off emoji name')
 
     def test_expired_wrong_confirmation_and_existing_targets_do_not_move(self):
         review=self.review()

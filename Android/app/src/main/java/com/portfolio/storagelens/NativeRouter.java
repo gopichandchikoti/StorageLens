@@ -110,7 +110,10 @@ final class NativeRouter implements AutoCloseable {
         if (root.equals("selected") ? !Access.state(context).getBoolean("tree") : !android.os.Environment.isExternalStorageManager())
             throw new SecurityException();
         if (!scanner.reserve()) throw new java.util.concurrent.RejectedExecutionException();
-        scans.execute(() -> scanner.run(mode, root));
+        scans.execute(() -> {
+            activity.keepScreenOn(true);
+            try { scanner.run(mode, root); } finally { activity.keepScreenOn(false); }
+        });
         return new JSONObject().put("started", true);
     }
 

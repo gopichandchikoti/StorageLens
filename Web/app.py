@@ -327,7 +327,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def send(self, value, code=200, content_type='application/json; charset=utf-8', filename=None):
-        body = json.dumps(value, ensure_ascii=False).encode('utf-8') if isinstance(value, (dict, list)) else value.encode('utf-8') if isinstance(value, str) else value
+        body = json.dumps(value).encode('ascii') if isinstance(value, (dict, list)) else value.encode('utf-8') if isinstance(value, str) else value
         self.send_response(code)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))

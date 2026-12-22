@@ -83,6 +83,21 @@ def connect():
     c.commit()
     return c
 
+def stored_text(value):
+    """Windows allows names cut inside an emoji; SQLite stores UTF-8, so mark the damaged half as U+FFFD."""
+    return value.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
+
+def modified_text(timestamp):
+    """Local time where Windows can convert it; UTC for dates before 1970 or after the C library's range."""
+    try:
+        return dt.datetime.fromtimestamp(timestamp).astimezone().isoformat(timespec='seconds')
+    except (OSError, OverflowError, ValueError):
+        pass
+    try:
+        return (dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(seconds=int(timestamp))).isoformat()
+    except OverflowError:
+        return ''
+
 def volumes():
     result = []
     if not KERNEL:
@@ -205,7 +220,7 @@ def scan(selected=None, refresh=True, mode='deep', roots=None):
         def issue(path, kind, message):
             if kind == 'access':
                 state['errors'] += 1
-            pending_issues.append((scan_id, path, kind, str(message)[:500]))
+            pending_issues.append((scan_id, stored_text(path), kind, stored_text(str(message)[:500])))
         def keep(heap, key, record):
             item = (key, record[0], record)
             if len(heap) < 1500:
@@ -268,7 +283,7 @@ def scan(selected=None, refresh=True, mode='deep', roots=None):
                                     n['own_allocated'] += allocated
                                     n['own_files'] += 1
                                     state['files'] += 1
-                                    record = (entry.path, disk['drive'], logical, allocated, dt.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(timespec='seconds'), int(placeholder))
+                                    record = (entry.path, disk['drive'], logical, allocated, modified_text(st.st_mtime), int(placeholder))
                                     keep(big_alloc, allocated, record)
                                     keep(big_logical, logical, record)
                             except (OSError, ValueError) as exc:
@@ -293,10 +308,11 @@ def scan(selected=None, refresh=True, mode='deep', roots=None):
                     p = nodes[n['parent']]
                     for key in ('logical', 'allocated', 'files', 'errors'):
                         p[key] += n[key]
-            c.executemany('INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                ((scan_id, n['path'], n['parent'], n['drive'], n['depth'], n['logical'], n['allocated'], n['own_logical'], n['own_allocated'], n['files'], n['own_files'], n['errors']) for n in nodes.values()))
+            # Two damaged names can become equal once stored; keep the first instead of losing the scan.
+            c.executemany('INSERT OR IGNORE INTO nodes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                ((scan_id, stored_text(n['path']), stored_text(n['parent']), n['drive'], n['depth'], n['logical'], n['allocated'], n['own_logical'], n['own_allocated'], n['files'], n['own_files'], n['errors']) for n in nodes.values()))
             unique_files = {item[2][0]: item[2] for item in big_alloc + big_logical}
-            c.executemany('INSERT INTO large_files VALUES(?,?,?,?,?,?,?)', ((scan_id,) + r for r in unique_files.values()))
+            c.executemany('INSERT INTO large_files VALUES(?,?,?,?,?,?,?)', ((scan_id, stored_text(r[0])) + r[1:] for r in unique_files.values()))
             c.executemany('INSERT INTO issues VALUES(?,?,?,?)', pending_issues)
             pending_issues.clear()
             c.execute('UPDATE scans SET files=?,folders=?,errors=? WHERE id=?', (state['files'], state['folders'], state['errors'], scan_id))

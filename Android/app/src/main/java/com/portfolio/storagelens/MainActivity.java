@@ -84,6 +84,11 @@ public final class MainActivity extends ComponentActivity {
         text.setBackgroundColor(0xff131315); setContentView(text);
     }
 
+    /** A screen timeout stops the activity, which cancels the scan; hold the screen on until it ends. */
+    void keepScreenOn(boolean on) {
+        runOnUiThread(() -> { if (browser != null) browser.setKeepScreenOn(on); });
+    }
+
     void openSettings(Intent intent) {
         try { startActivity(intent); }
         catch (android.content.ActivityNotFoundException | SecurityException error) {

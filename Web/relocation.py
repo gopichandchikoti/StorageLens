@@ -180,9 +180,9 @@ def _save(job):
         records=[r for r in _history() if r['id']!=job['id']]
         records.insert(0,copy.deepcopy(job))
         records=records[:100]
-        raw=json.dumps(records,ensure_ascii=False)
+        raw=json.dumps(records)
         while len(raw.encode())>2*1024**2 and len(records)>1:
-            records.pop();raw=json.dumps(records,ensure_ascii=False)
+            records.pop();raw=json.dumps(records)
         path=storage.DATA/'moves.json';temporary=path.with_suffix('.tmp')
         with temporary.open('w',encoding='utf-8') as stream:
             stream.write(raw);stream.flush();os.fsync(stream.fileno())

@@ -92,6 +92,54 @@ public class DeviceTest {
         }
     }
 
+    @Test public void largeScanResultStaysReadable() throws Exception {
+        // Android reads rows through a window of about 2 MB; a deep folder tree saves more than that.
+        String database = "large-" + UUID.randomUUID() + ".db";
+        var nodes = new org.json.JSONArray();
+        String folder = "WhatsApp Images/\u0938\u0902\u0917\u0940\u0924 \uD83C\uDFB5/".repeat(14);
+        for (int i = 0; i < 4000; i++) nodes.put(new JSONObject().put("id", folder + i).put("parent", folder).put("name", "" + i));
+        JSONObject saved = new JSONObject().put("schemaVersion", 1).put("mode", "deep").put("root", "primary")
+                .put("measuredAt", 1L).put("bytes", 7L).put("files", 4000).put("nodes", nodes);
+        assertTrue(saved.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 3 * 1024 * 1024);
+        try (Snapshots snapshots = new Snapshots(context, database)) {
+            snapshots.save(saved);
+            assertEquals(saved.toString(), snapshots.read("primary").toString());
+            assertEquals(saved.toString(), snapshots.read().toString());
+        } finally { context.deleteDatabase(database); }
+    }
+
+    @Test public void screenStaysOnOnlyWhileScanning() throws Exception {
+        // The scan stops when the activity stops, so a screen timeout would cancel a long scan.
+        shell("cmd statusbar collapse");
+        shell("appops set " + context.getPackageName() + " MANAGE_EXTERNAL_STORAGE allow");
+        MainActivity activity = (MainActivity) instrumentation.startActivitySync(new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        File folder = new File(android.os.Environment.getExternalStoragePublicDirectory(
+                android.os.Environment.DIRECTORY_DOWNLOADS), "StorageLensTest-" + UUID.randomUUID());
+        try {
+            assertTrue(folder.mkdirs());
+            for (int i = 0; i < 3000; i++) assertTrue(new File(folder, i + ".txt").createNewFile());
+            waitFor(activity, "typeof data !== 'undefined' && data && document.querySelector('[data-scan]')");
+            assertFalse(activity.browserForTesting().getKeepScreenOn());
+            javascript(activity, "document.querySelector('[data-scan]').click()");
+            waitFor(activity, "document.querySelector('#start-scan')");
+            javascript(activity, "document.querySelector('#start-scan').click()");
+            boolean stayedOn = false;
+            long deadline = System.currentTimeMillis() + 60000;
+            while (!"true".equals(javascript(activity, "lastProgress === 'complete'"))) {
+                assertTrue("scan did not finish", System.currentTimeMillis() < deadline);
+                stayedOn |= activity.browserForTesting().getKeepScreenOn();
+            }
+            assertTrue("screen may switch off during a scan", stayedOn);
+            assertFalse(activity.browserForTesting().getKeepScreenOn());
+        } finally {
+            instrumentation.runOnMainSync(activity::finish);
+            File[] files = folder.listFiles();
+            if (files != null) for (File file : files) assertTrue(file.delete());
+            assertTrue(folder.delete());
+        }
+    }
+
     private String javascript(MainActivity activity,String script) throws Exception {
         CountDownLatch done=new CountDownLatch(1); AtomicReference<String> result=new AtomicReference<>();
         instrumentation.runOnMainSync(()->activity.browserForTesting().evaluateJavascript(script,value->{result.set(value);done.countDown();}));

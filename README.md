@@ -13,7 +13,7 @@ This is a functional **1.1.0 preview**, with permission and measurement limits. 
 | **Windows x64** | **[Download Windows installer](https://github.com/gopichandchikoti/StorageLens/releases/download/latest-build/StorageLens-Setup.exe)** |
 | **Android 11+** | **[Download Android APK](https://github.com/gopichandchikoti/StorageLens/releases/download/latest-build/StorageLens-Android.apk)** |
 
-[SHA-256 checksums](https://github.com/gopichandchikoti/StorageLens/releases/download/latest-build/SHA256SUMS.txt) ? [Build notes](https://github.com/gopichandchikoti/StorageLens/releases/download/latest-build/BUILD-NOTES.md) ? [All releases](https://github.com/gopichandchikoti/StorageLens/releases)
+[SHA-256 checksums](https://github.com/gopichandchikoti/StorageLens/releases/download/latest-build/SHA256SUMS.txt) · [Build notes](https://github.com/gopichandchikoti/StorageLens/releases/download/latest-build/BUILD-NOTES.md) · [All releases](https://github.com/gopichandchikoti/StorageLens/releases)
 
 These fixed links point to the latest **verified rolling preview**, built from `main`. Both platform jobs must pass before downloads refresh. The [build workflow](https://github.com/gopichandchikoti/StorageLens/actions/workflows/preview.yml) records the commit, checks, package hashes and Android signer.
 
@@ -58,9 +58,10 @@ The Windows capture uses a labelled synthetic scan fixture; the Android capture 
 - Windows/Web: select drives or a folder; Quick logical-size scans, Deep allocated-size scans with hard-link deduplication, cancellation, folder drill-down, large files, saved snapshots, growth comparisons, coverage and CSV exports.
 - Windows/Web relocation: **Move to another drive** suggests large personal downloads, media and documents from saved scans. Use **Review move** or select multiple files/folders in explorer views, browse another NTFS drive, and create a new destination folder. CopyFileEx preserves named streams; SHA-256 verification precedes recycling originals. Progress, cancellation, history and conflict/free-space checks are included. C: space remains occupied in Recycle Bin until you remove those originals through Windows.
 - Windows/Web applications: registrations, reported sizes, measured install folders, separately labelled associated data and related totals. Shared folders overlap; unavailable values are not proof of zero use.
+- File and folder names that Windows allows but text formats do not (for example a name cut in the middle of an emoji) are shown with the � mark. Such items can be scanned and moved, but cleanup refuses them.
 - Reviewed Windows cleanup explains consequences, validates fresh metadata, requires typed confirmation, and requests Windows Recycle Bin. Protected/system/install paths and StorageLens data are blocked. Recycled files still occupy disk until you remove them through Windows.
 - Android: storage volumes, real OS-reported app/data/cache statistics with Usage access, system/disabled/no-launcher package filters, permissions and installer details, Quick/Deep accessible-storage scans, saved results per storage root, cancellation, system app settings/uninstall and supported media trash review.
-- Android Quick scans cover common shared folders to two levels and are deliberately partial. Deep scans recurse accessible shared storage. A selected-folder picker can grant a narrower read scope. Other apps' private files, Android/data, work profiles and OS-protected locations are not unlocked by all-files access.
+- Android Quick scans cover common shared folders to two levels and are deliberately partial. Deep scans recurse accessible shared storage. The screen stays on during a scan; leaving the app cancels it. A selected-folder picker can grant a narrower read scope. Other apps' private files, Android/data, work profiles and OS-protected locations are not unlocked by all-files access.
 - Security review presents inventory signals and Windows Defender status / OS security settings. Missing launcher icons are often normal services. Neither version promises detection of every hidden executable, malware or rootkit.
 
 App-size figures and folder totals can overlap. Android total = app files + data; cache is part of data. Windows reported sizes may be outdated. Disk used space includes filesystem metadata, restore points and protected content that a folder scan may not measure. Read coverage messages and dates before acting.
@@ -81,13 +82,14 @@ python tools/build_windows.py
 Set STORAGELENS_DOTNET or STORAGELENS_ISCC if the local tool locations differ. Android requires JDK 17 or 21, Android SDK platform 36 and build tools; set JAVA_HOME and ANDROID_HOME. The wrapper is checksum-verified before use.
 
 ~~~powershell
-./tools/build_android.ps1
+python tools/prepare_platforms.py
 python -m unittest discover -s tests -p test_*.py -v
+./tools/build_android.ps1
 python tools/check_source.py
 python tools/release_manifest.py
 ~~~
 
-The Android script runs assembly, JVM tests and lint. Connected Android instrumentation is opt-in via -Test; use only an intended test device/emulator. New UI copy lives in public/storagelens.model.json; tools/prepare_platforms.py validates and generates bundled copies. Existing Web English templates are a documented localization gap.
+Run `tools/prepare_platforms.py` first in a fresh clone: the tests need the content files it generates. The relocation tests need two local drives; they create `StorageLensMoveTest-*` folders in Documents and on the second drive and remove them afterwards. The Android script runs assembly, JVM tests and lint. Connected Android instrumentation is opt-in via -Test; use only an intended test device/emulator. New UI copy lives in public/storagelens.model.json; tools/prepare_platforms.py validates and generates bundled copies. Existing Web English templates are a documented localization gap.
 
 See [architecture and actual verification evidence](docs/architecture.md), [Web details](Web/README.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Native installers/APKs, checksums, test captures and local build outputs are ignored by Git. CI verifies source hygiene and the Windows scanner when run; native packaging/instrumentation still require the local documented checks. GitHub builds and rolling preview downloads are configured below. Store submission and production signing are not configured.
 

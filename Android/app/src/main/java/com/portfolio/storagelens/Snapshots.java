@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 
 final class Snapshots extends SQLiteOpenHelper {
     private static final int LIMIT = 8 * 1024 * 1024;
+    // Android rejects any row above its cursor window (about 2 MB), so long results are read in parts.
+    private static final int PART = 256 * 1024;
     Snapshots(Context context) { this(context, "storagelens.db"); }
     Snapshots(Context context, String database) { super(context, database, null, 1); }
 
@@ -24,14 +26,29 @@ final class Snapshots extends SQLiteOpenHelper {
 
     synchronized JSONObject read() throws Exception { return read(""); }
     synchronized JSONObject read(String root) throws Exception {
-        try (Cursor cursor = getReadableDatabase().query("snapshots", new String[]{"body"},
+        String id;
+        long length;
+        try (Cursor cursor = getReadableDatabase().query("snapshots", new String[]{"root", "length(body)"},
                 root.isEmpty() ? null : "root=?", root.isEmpty() ? null : new String[]{root},
                 null, null, "measured DESC", "1")) {
             if (!cursor.moveToFirst()) return null;
-            JSONObject snapshot = new JSONObject(cursor.getString(0));
-            if (snapshot.getInt("schemaVersion") != 1) throw new IllegalStateException("snapshot-schema");
-            return snapshot;
+            id = cursor.getString(0); length = cursor.getLong(1);
         }
+        JSONObject snapshot = new JSONObject(body(id, length));
+        if (snapshot.getInt("schemaVersion") != 1) throw new IllegalStateException("snapshot-schema");
+        return snapshot;
+    }
+
+    private String body(String root, long length) {
+        StringBuilder text = new StringBuilder();
+        for (long start = 1; start <= length; start += PART) {
+            try (Cursor cursor = getReadableDatabase().rawQuery("SELECT substr(body," + start + "," + PART +
+                    ") FROM snapshots WHERE root=?", new String[]{root})) {
+                if (!cursor.moveToFirst()) throw new IllegalStateException("snapshot-read");
+                text.append(cursor.getString(0));
+            }
+        }
+        return text.toString();
     }
 
     synchronized JSONArray summaries() throws Exception {

@@ -180,6 +180,19 @@ Restarting the task-owned test emulator restored the device and the final rerun
 passed. Earlier generic screen captures showed a notification shade; those are
 excluded from the handoff. Final captures use the app's own window pixels.
 
+### Reliability fixes, 2026-12-21
+
+| Fault, reproduced before the fix | Fix and evidence |
+| --- | --- |
+| Android: a saved scan above about 2 MB could not be read back (`SQLiteBlobTooBigException`), so the app stayed on its loading screen at every start | `Snapshots.read` reads the row in parts; `largeScanResultStaysReadable`; a 4,000-folder result opened in the real UI. A failed first load now leaves its error on screen |
+| Android: a screen timeout stopped the activity and cancelled the scan | The screen is held on only while a scan runs; `screenStaysOnOnlyWhileScanning`; a 31-second scan completed with a 5-second timeout |
+| Windows: one name with an unpaired surrogate failed the whole scan, its folder view and a move's journal | Names are stored with U+FFFD, JSON is ASCII-escaped so live paths round-trip; three regression tests |
+| Windows: files dated before 1970, or beyond the C library's range, were counted as unreadable | Dates fall back to UTC arithmetic; one regression test |
+| Tests: a failed `setUp` left fixture folders in the user's Documents | Each folder registers its removal when created |
+
+Evidence: 24 Python tests (one skipped: symbolic links need a privilege), JVM tests,
+lint and six device tests on an API 35 emulator. Physical phones were not tested.
+
 ### Residual limits and follow-up scope
 
 - Native binaries are local previews: Windows unsigned; Android development-signed.

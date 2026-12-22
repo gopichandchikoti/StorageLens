@@ -11,8 +11,10 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
+(ROOT/'work').mkdir(exist_ok=True)
 FIXTURE = tempfile.TemporaryDirectory(prefix='core-', dir=ROOT/'work')
 os.environ['STORAGELENS_DATA_DIR'] = str(Path(FIXTURE.name)/'state')
 os.environ['STORAGELENS_SESSION_TOKEN'] = secrets.token_hex(24)
@@ -60,6 +62,36 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(deep['files'],3)
         self.assertLess(deep['allocated'],quick['allocated'])
         self.assertEqual(latest['status'],'complete')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows allows unpaired surrogates in names')
+    def test_damaged_file_names_do_not_stop_the_scan(self):
+        # A name cut in the middle of an emoji is legal on NTFS but is not valid UTF-8.
+        (self.tree/'clip \ud83d.mp4').write_bytes(b'v'*8192)
+        folder = self.tree/'album \ud83d'; folder.mkdir()
+        (folder/'cover.jpg').write_bytes(b'c'*100)
+        storage.scan(mode='deep', roots=[str(self.tree)])
+        with storage.connect() as connection:
+            latest = app.latest(connection)
+            total = connection.execute('SELECT logical,files FROM nodes WHERE path=?', (str(self.tree),)).fetchone()
+            child = connection.execute('SELECT files FROM nodes WHERE parent=? AND path LIKE ?',
+                                       (str(self.tree), '%album %')).fetchone()
+        self.assertEqual(latest['status'], 'complete')
+        self.assertEqual(tuple(total), (28772, 4))
+        self.assertEqual(child['files'], 1)
+
+    def test_files_dated_outside_the_local_clock_range_are_measured(self):
+        for name, stamp in (('camera-reset.jpg', 0), ('epoch-edge.jpg', -86400), ('far-future.jpg', 40_000_000_000)):
+            (self.tree/name).write_bytes(b'j'*1000)
+            os.utime(self.tree/name, (stamp, stamp))
+        storage.scan(mode='deep', roots=[str(self.tree)])
+        with storage.connect() as connection:
+            latest = app.latest(connection)
+            dates = {Path(row['path']).name: row['modified'] for row in connection.execute('SELECT * FROM large_files')}
+        self.assertEqual(latest['errors'], 0)
+        self.assertEqual(latest['files'], 5)
+        self.assertRegex(dates['camera-reset.jpg'], '^(1969-12-31|1970-01-01)T')
+        self.assertRegex(dates['epoch-edge.jpg'], '^19(69-12-31|69-12-30|70-01-01)T')
+        self.assertRegex(dates['far-future.jpg'], '^3237-')
 
     def test_folder_scan_preserves_other_snapshots(self):
         storage.scan(mode='quick',roots=[str(self.tree)])
@@ -126,6 +158,18 @@ class TransportTests(unittest.TestCase):
         code,body=self.request('/api/summary')
         self.assertEqual(code,200);self.assertIsNone(json.loads(body)['scan'])
         self.assertEqual(self.request('/api/apps')[0],409)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows allows unpaired surrogates in names')
+    def test_folder_with_a_damaged_file_name_opens_and_exports(self):
+        tree=Path(tempfile.mkdtemp(dir=FIXTURE.name));damaged=tree/'clip \ud83d.mp4';damaged.write_bytes(b'v'*8192);(tree/'album \ud83d').mkdir()
+        with patch.object(storage,'DB',storage.DATA/'damaged.sqlite3'):
+            with patch.object(storage,'refresh_inventory',return_value=[]),contextlib.redirect_stdout(io.StringIO()):
+                storage.scan(mode='quick',roots=[str(tree)])
+            code,folder=self.request('/api/folders?path='+quote(str(tree)))
+            self.assertEqual(code,200,folder)
+            self.assertEqual([f['path'] for f in json.loads(folder)['files']],[str(damaged)])
+            code,body=self.request('/api/export?kind=folders')
+        self.assertEqual(code,200);self.assertIn('album \ufffd',body.decode('utf-8-sig'))
 
     def test_session_host_origin_and_cross_site_denial(self):
         for headers in [{'X-StorageLens-Session':''},{'Host':'other.example'},

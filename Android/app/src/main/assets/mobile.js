@@ -105,7 +105,7 @@ async function refresh(force=false) {
     if (next.schemaVersion!==1 || !Array.isArray(next.apps) || !Array.isArray(next.volumes)) throw new Error('invalid');
     data=next; render(); updateProgress(next.progress);
   })();
-  try { await refreshPromise; } catch(error) { failed(error); }
+  try { await refreshPromise; } catch(error) { if (!data) $('#screen').innerHTML=empty('errors.failed'); failed(error); }
   finally { refreshPromise=null; $('#refresh').disabled=false; }
 }
 async function detail(name) {
